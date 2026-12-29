@@ -60,6 +60,8 @@ qt_add_qml_module(appAssignmentManager
         icons/hourglass.svg
         icons/book.svg
         icons/graduation.svg
+        icons/assignments.svg
+        icons/settings.svg
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.

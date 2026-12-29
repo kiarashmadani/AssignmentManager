@@ -9,13 +9,14 @@ import QtQuick.Effects
 //  - Velocity-reactive liquid physics (stretches, squashes, and tilts specular highlights with motion)
 //  - Multi-layer 3D glass detailing: top meniscus arc, bottom caustic bounce, fresnel rim bevels,
 //    etched glass micro-dividers, and interactive touch/hover specular light tracking
-//  - Dual-stenciled label clipping with optical lens magnification
+//  - Compact page icons with an animated caption for the active page
 Item {
     id: bar
 
     // ── Public API (drop-in compatible) ─────────────────────────────────
     property Item blurSource                                  // The page/content item behind the bar
     property var tabs: [qsTr("Assignments"), qsTr("Settings")]
+    property var tabIcons: ["icons/assignments.svg", "icons/settings.svg"]
     property int currentIndex: 0
 
     // Optical & detail tuning properties
@@ -31,7 +32,7 @@ Item {
 
     // ── Internal geometry & state helpers ───────────────────────────────
     readonly property int tabCount: Math.max(1, tabs ? tabs.length : 1)
-    readonly property real pad: 5
+    readonly property real pad: 4
     readonly property real tabWidth: (width - 2 * pad) / tabCount
     readonly property bool dragging: touch.pressed
     readonly property int lensIndex: indexAt(lens.center)
@@ -44,11 +45,11 @@ Item {
         return Math.max(0, Math.min(tabCount - 1, Math.floor((xPos - pad) / tabWidth)))
     }
 
-    implicitWidth: 280
-    implicitHeight: 62
+    implicitWidth: 224
+    implicitHeight: 56
 
     // Tactile whole-bar lift when pressed
-    scale: bar.dragging ? 1.028 : 1.0
+    scale: bar.dragging ? 1.015 : 1.0
     Behavior on scale {
         SpringAnimation {
             spring: 4.5
@@ -78,7 +79,7 @@ Item {
         shadowColor: Constants.shadowColor
         shadowOpacity: Constants.shadowOpacity
         shadowBlur: 1.0
-        shadowVerticalOffset: bar.dragging ? 15 : 10
+        shadowVerticalOffset: bar.dragging ? 8 : 6
         shadowHorizontalOffset: 0
         shadowScale: bar.dragging ? 1.03 : 0.99
         Behavior on shadowVerticalOffset { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -302,7 +303,7 @@ Item {
         }
 
         // Droplet inflation when pressed/dragged
-        property real grow: bar.dragging ? 5.5 : 0.0
+        property real grow: bar.dragging ? 2.5 : 0.0
         Behavior on grow {
             SpringAnimation {
                 spring: 4.8
@@ -474,11 +475,10 @@ Item {
     }
 
     // ════════════════════════════════════════════════════════════════════
-    // 4. DUAL-STENCILED LABELS WITH SUBTLE ETCHED TEXT SHADOW
+    // 4. PAGE ICONS & ACTIVE CAPTION
     // ════════════════════════════════════════════════════════════════════
-    // Base label layer (unselected state outside the liquid lens)
+    // Icons remain visible; only the selected page reveals its caption.
     Row {
-        id: baseLabelsRow
         x: bar.pad
         y: bar.pad
         height: bar.height - 2 * bar.pad
@@ -487,103 +487,60 @@ Item {
             model: bar.tabs
 
             Item {
+                id: tab
                 required property int index
                 required property string modelData
+                readonly property bool selected: index === bar.currentIndex
+                readonly property color foreground: selected
+                    ? Constants.primaryForeground : Constants.foreground
+                property real activation: selected ? 1.0 : 0.0
 
                 width: bar.tabWidth
-                height: parent.height
-
-                // Subtle etched glass drop-shadow behind unselected labels for legibility over detailed backgrounds
-                Text {
-                    font.family: Constants.fontFamily
-                    anchors.centerIn: parent
-                    anchors.verticalCenterOffset: 0.8
-                    text: parent.modelData
-                    color: Constants.shadowColor
-                    opacity: index === bar.lensIndex ? 0.0 : (Constants.isDark ? 0.45 : 0.18)
-                    font.pixelSize: Constants.bodySize
-                    font.weight: Font.Medium
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    Behavior on opacity { NumberAnimation { duration: 140 } }
-                }
-
-                Text {
-                    font.family: Constants.fontFamily
-                    anchors.centerIn: parent
-                    text: parent.modelData
-                    color: Constants.foreground
-                    opacity: index === bar.lensIndex ? 0.12 : 0.88
-                    font.pixelSize: Constants.bodySize
-                    font.weight: Font.Medium
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    Behavior on opacity { NumberAnimation { duration: 140 } }
-                }
-            }
-        }
-    }
-
-    // Stenciled active label layer inside the liquid droplet
-    Item {
-        id: activeLabelsClipContainer
-        anchors.fill: parent
-        clip: true
-
-        Item {
-            id: lensClipWindow
-            x: lens.x
-            y: lens.y
-            width: lens.width
-            height: lens.height
-            clip: true
-
-            Row {
-                x: bar.pad - lens.x
-                y: bar.pad - lens.y
                 height: bar.height - 2 * bar.pad
+                Accessible.role: Accessible.PageTab
+                Accessible.name: modelData
+                Accessible.checkable: true
+                Accessible.checked: selected
+                Accessible.onPressAction: bar.currentIndex = index
 
-                Repeater {
-                    model: bar.tabs
+                Behavior on activation {
+                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                }
 
-                    Item {
-                        required property int index
-                        required property string modelData
-
-                        width: bar.tabWidth
-                        height: parent.height
-
-                        // Subtle depth shadow behind active lens text
-                        Text {
-                            font.family: Constants.fontFamily
-                            anchors.centerIn: parent
-                            anchors.verticalCenterOffset: 1.0
-                            text: parent.modelData
-                            color: Constants.shadowColor
-                            opacity: Constants.isDark ? 0.40 : 0.22
-                            font.pixelSize: Constants.bodySize
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            scale: (bar.dragging && index === bar.lensIndex) ? 1.06 : 1.02
-                        }
-
-                        Text {
-                            font.family: Constants.fontFamily
-                            anchors.centerIn: parent
-                            text: parent.modelData
-                            color: Constants.primaryForeground
-                            font.pixelSize: Constants.bodySize
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            // Optical magnification of the label inside the convex droplet
-                            scale: (bar.dragging && index === bar.lensIndex) ? 1.06 : 1.02
-                            Behavior on scale {
-                                SpringAnimation { spring: 5.2; damping: 0.38 }
-                            }
-                        }
+                Image {
+                    width: 20
+                    height: 20
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: (tab.height - height) / 2 - tab.activation * 8
+                    source: bar.tabIcons[tab.index] || ""
+                    sourceSize.width: 40
+                    sourceSize.height: 40
+                    fillMode: Image.PreserveAspectFit
+                    opacity: tab.selected ? 1.0 : 0.8
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        colorization: 1.0
+                        colorizationColor: tab.foreground
                     }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: tab.height / 2 + 5
+                    width: tab.width - 12
+                    height: 14
+                    text: tab.modelData
+                    font.family: Constants.fontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 9
+                    color: Constants.primaryForeground
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    opacity: tab.activation
+                    visible: opacity > 0
                 }
             }
         }
@@ -596,6 +553,7 @@ Item {
         id: touch
         anchors.fill: parent
         hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
         preventStealing: true
 
         onPressed: (mouse) => {

@@ -14,6 +14,16 @@
         <file>GlassToast.ui.qml</file>
         <file>i18n/qml_en.ts</file>
         <file>i18n/qml_fa.ts</file>
+        <file>icons/assignments.svg</file>
+        <file>icons/book.svg</file>
+        <file>icons/clock.svg</file>
+        <file>icons/flame.svg</file>
+        <file>icons/graduation.svg</file>
+        <file>icons/hourglass.svg</file>
+        <file>icons/pin.svg</file>
+        <file>icons/settings.svg</file>
+        <file>icons/warning.svg</file>
+        <file>idbfs_mount.js</file>
         <file>LanguageButton.ui.qml</file>
         <file>Main.qml</file>
         <file>MainScreen.ui.qml</file>
@@ -21,12 +31,5 @@
         <file>SettingsPage.ui.qml</file>
         <file>ThemeButton.ui.qml</file>
         <file>TimeWheel.ui.qml</file>
-        <file>icons/warning.svg</file>
-        <file>icons/flame.svg</file>
-        <file>icons/clock.svg</file>
-        <file>icons/pin.svg</file>
-        <file>icons/hourglass.svg</file>
-        <file>icons/book.svg</file>
-        <file>icons/graduation.svg</file>
     </qresource>
 </RCC>
