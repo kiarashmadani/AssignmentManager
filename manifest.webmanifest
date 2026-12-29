@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "MashghBan",
+  "short_name": "MashghBan",
+  "description": "Your assignments and deadline reminders",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#141020",
+  "theme_color": "#141020",
+  "icons": [
+    { "src": "icons/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

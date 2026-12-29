@@ -1,0 +1,13 @@
+{
+  "name": "mashghban-reminders",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "start": "node index.mjs",
+    "test": "node --test test/*.test.mjs ../tests/web-notifications.test.mjs",
+    "generate-keys": "node generate-keys.mjs"
+  },
+  "dependencies": { "web-push": "3.6.7" }
+}

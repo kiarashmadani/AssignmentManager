@@ -9,6 +9,10 @@ Item {
     height: Constants.height
     property alias themeGroup: themeGroup
     property alias languageGroup: languageGroup
+    property bool notificationEnabled: false
+    property string notificationStatus: ""
+    signal enableNotificationsRequested()
+    signal disableNotificationsRequested()
 
     Rectangle {
         id: page
@@ -162,6 +166,57 @@ Item {
                             spacing: Constants.spacing
                             LanguageButton { languageIndex: 0; Layout.fillWidth: true; ButtonGroup.group: languageGroup }
                             LanguageButton { languageIndex: 1; Layout.fillWidth: true; ButtonGroup.group: languageGroup }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: notificationLayout.implicitHeight + 32
+                        radius: 18
+                        color: Constants.card
+                        border.width: 1
+                        border.color: Constants.border
+                        ColumnLayout {
+                            id: notificationLayout
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 10
+                            Text {
+                                text: Qt.uiLanguage === "fa" ? "یادآوری ددلاین‌ها" : "Deadline reminders"
+                                color: Constants.foreground
+                                font.family: Constants.fontFamily
+                                font.bold: true
+                                font.pixelSize: Constants.bodySize
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: Qt.uiLanguage === "fa" ? "یه هفته، سه روز، یه روز، شش ساعت و یه ساعت قبل از تحویل." : "1 week, 3 days, 1 day, 6 hours and 1 hour before the deadline."
+                                wrapMode: Text.WordWrap
+                                color: Constants.mutedForeground
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.notificationStatus
+                                wrapMode: Text.WordWrap
+                                color: Constants.mutedForeground
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize
+                            }
+                            Button {
+                                Layout.fillWidth: true
+                                text: root.notificationEnabled
+                                    ? (Qt.uiLanguage === "fa" ? "خاموش کردن یادآوری‌ها" : "Turn off reminders")
+                                    : (Qt.uiLanguage === "fa" ? "فعال کردن یادآوری‌ها" : "Enable reminders")
+                                onClicked: root.notificationEnabled ? root.disableNotificationsRequested() : root.enableNotificationsRequested()
+                            }
+                            Button {
+                                Layout.fillWidth: true
+                                visible: root.notificationEnabled
+                                text: Qt.uiLanguage === "fa" ? "بررسی مجوزها و اتصال" : "Check permissions and connection"
+                                onClicked: root.enableNotificationsRequested()
+                            }
                         }
                     }
 

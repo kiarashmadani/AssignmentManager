@@ -47,6 +47,8 @@ qt_add_qml_module(appAssignmentManager
         GlassToast.ui.qml
         DynamicMetricBadge.qml
     SOURCES assignmentmanager.h assignmentmanager.cpp
+        notificationplan.h notificationplan.cpp notificationmanager.h notificationmanager.cpp
+        windowsnotificationregistration.h windowsnotificationregistration.cpp
     RESOURCES
         fonts/Vazirmatn-Regular.ttf
         fonts/Vazirmatn-Bold.ttf
@@ -78,6 +80,17 @@ target_link_libraries(appAssignmentManager
     PRIVATE Qt6::Quick Qt6::Network
 )
 
+qt_add_resources(appAssignmentManager notification_resources
+    PREFIX "/" FILES notifications/messages.json)
+if(WIN32)
+    add_subdirectory(notifications)
+    add_dependencies(appAssignmentManager MashghBanReminderHelper)
+    add_custom_command(TARGET appAssignmentManager POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MASHGHBAN_REMINDER_HELPER}" "$<TARGET_FILE_DIR:appAssignmentManager>/MashghBan.Reminders.exe")
+    install(PROGRAMS "${MASHGHBAN_REMINDER_HELPER}" DESTINATION bin)
+    target_link_libraries(appAssignmentManager PRIVATE ole32 shell32 propsys uuid)
+endif()
+
 include(GNUInstallDirs)
 install(TARGETS appAssignmentManager
     BUNDLE DESTINATION .
@@ -86,6 +99,9 @@ install(TARGETS appAssignmentManager
 )
 
 if(EMSCRIPTEN)
+    foreach(asset notifications-config.js web-notifications.js service-worker.js manifest.webmanifest)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${asset} ${CMAKE_CURRENT_BINARY_DIR}/${asset} COPYONLY)
+    endforeach()
     target_link_options(appAssignmentManager PRIVATE
         -lidbfs.js
         --pre-js ${CMAKE_CURRENT_SOURCE_DIR}/idbfs_mount.js

@@ -21,8 +21,11 @@
 #include <QCoreApplication>
 #endif
 
+class NotificationManager;
+
 struct Assignment {
-    int id;
+    QString id;
+    qint64 deadlineTimestamp = 0;
     QString title;
     QString description;
     QString course;
@@ -49,7 +52,11 @@ class AssignmentManager : public QAbstractListModel
     Q_PROPERTY(qreal    urgentRatio             READ urgentRatio            NOTIFY statesChanged FINAL)
     Q_PROPERTY(qreal    urgentPendingRatio      READ urgentPendingRatio     NOTIFY statesChanged FINAL)
 
+    Q_PROPERTY(bool notificationEnabled READ notificationEnabled NOTIFY notificationChanged)
+    Q_PROPERTY(QString notificationStatus READ notificationStatus NOTIFY notificationChanged)
 public:
+    bool notificationEnabled() const;
+    QString notificationStatus() const;
     enum Roles {
         TitleRole = Qt::UserRole + 1,
         DescriptionRole,
@@ -91,6 +98,9 @@ public slots:
     void toggleCompleted(int row);
     bool deleteAssignment(int row);
     void getCalendarOnline();
+    void setNotificationLanguage(const QString &language);
+    void enableNotifications();
+    void disableNotifications();
     void saveToFiles();
     void loadFromFiles();
     void syncThemeToWeb(int themeIndex, const QString &languageCode, const QString &bg, const QString &primary, const QString &accent, const QString &secondary, bool isDark);
@@ -101,10 +111,11 @@ private:
     QVector<Assignment> m_assignments;
     QNetworkAccessManager *m_netManager = nullptr;
 
-    QVector<QDateTime> calculateNotificationTime(const Assignment& assignment);
-    void scheduleNotification(const Assignment& assignment);
+    NotificationManager *m_notifications = nullptr;
+    void updateNotifications();
 
 signals:
+    void notificationChanged();
     void validationError(const QString& msg);
     void onlineCalendarReady(int year, int month, int day, int hour, int minute);
     void statesChanged();

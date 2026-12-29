@@ -1,8 +1,8 @@
 package org.qtproject.example;
-
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -11,241 +11,119 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-
-import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.HashSet;
+import java.util.Set;
 
 public class NotificationScheduler {
-
-    static final String ACTION_REMIND =
-            "org.qtproject.example.ACTION_REMIND";
-
-    static final String EXTRA_ID = "notification_id";
-    static final String EXTRA_MESSAGE = "message";
-
-    private static final String PREFS = "scheduled_notifications";
-    private static final String TIME_PREFIX = "time_";
-    private static final String TEXT_PREFIX = "text_";
-
-    private static boolean notificationPermissionRequested = false;
-
-    // Called from Qt C++
-    public static void schedule(
-            Context context,
-            int notificationId,
-            long timestamp,
-            String message) {
-
-        if (notificationId < 0 ||
-            timestamp <= System.currentTimeMillis() ||
-            message == null || message.isEmpty()) {
-            return;
-        }
-
-        requestNotificationPermission(context);
-
-        // Save notification information for reboot recovery.
-        SharedPreferences prefs = context.getSharedPreferences(
-                PREFS, Context.MODE_PRIVATE);
-
-        prefs.edit()
-                .putLong(TIME_PREFIX + notificationId, timestamp)
-                .putString(TEXT_PREFIX + notificationId, message)
-                .apply();
-
-        registerAlarm(context, notificationId, timestamp, message);
+    static final String ACTION_REMIND = "org.qtproject.example.ACTION_REMIND_V2";
+    static final String EXTRA_ID = "reminder_id";
+    private static final String PREFS = "mashghban_reminders_v2";
+    private static PendingIntent pending(Context context, String id, int flags) {
+        Intent intent = new Intent(context, ReminderReceiver.class).setAction(ACTION_REMIND);
+        intent.setData(Uri.parse("mashghban://reminder/" + Uri.encode(id)));
+        intent.putExtra(EXTRA_ID, id);
+        return PendingIntent.getBroadcast(context, 0, intent, flags | PendingIntent.FLAG_IMMUTABLE);
     }
-
-    private static void registerAlarm(
-            Context context,
-            int notificationId,
-            long timestamp,
-            String message) {
-
-        AlarmManager manager = (AlarmManager)
-                context.getSystemService(Context.ALARM_SERVICE);
-
-        if (manager == null)
-            return;
-
-        Intent intent = new Intent(context, ReminderReceiver.class);
-
-        intent.setAction(ACTION_REMIND);
-        intent.putExtra(EXTRA_ID, notificationId);
-        intent.putExtra(EXTRA_MESSAGE, message);
-
-        PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                context,
-                notificationId,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT |
-                PendingIntent.FLAG_IMMUTABLE
-        );
-
+    private static void register(Context context, String id, long at) {
+        AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarm == null) return;
+        PendingIntent intent = pending(context, id, PendingIntent.FLAG_UPDATE_CURRENT);
         try {
-            if (Build.VERSION.SDK_INT >= 23) {
-
-                if (Build.VERSION.SDK_INT < 31 ||
-                    manager.canScheduleExactAlarms()) {
-
-                    manager.setExactAndAllowWhileIdle(
-                            AlarmManager.RTC_WAKEUP,
-                            timestamp,
-                            pendingIntent
-                    );
-
-                } else {
-
-                    // Inexact fallback if exact alarms aren't permitted.
-                    manager.setAndAllowWhileIdle(
-                            AlarmManager.RTC_WAKEUP,
-                            timestamp,
-                            pendingIntent
-                    );
-                }
-
-            } else {
-                manager.setExact(
-                        AlarmManager.RTC_WAKEUP,
-                        timestamp,
-                        pendingIntent
-                );
+            if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+            else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+        } catch (SecurityException revoked) { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent); }
+    }
+    private static void cancel(Context context, String id) {
+        AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent intent = pending(context, id, PendingIntent.FLAG_NO_CREATE);
+        if (intent != null) { if (alarm != null) alarm.cancel(intent); intent.cancel(); }
+        NotificationManager notifications = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (notifications != null) notifications.cancel(id, 0);
+    }
+    // Replace the full snapshot for completion, deletion, edits or language changes.
+    public static synchronized void replace(Context context, String json) {
+        try {
+            JSONArray reminders = new JSONArray(json);
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            Set<String> next = new HashSet<>();
+            for (int i = 0; i < reminders.length(); ++i) next.add(reminders.getJSONObject(i).getString("id"));
+            for (String id : prefs.getAll().keySet()) if (!next.contains(id)) cancel(context, id);
+            SharedPreferences.Editor edit = prefs.edit().clear();
+            for (int i = 0; i < reminders.length(); ++i) {
+                JSONObject reminder = reminders.getJSONObject(i);
+                if (reminder.getLong("at") > System.currentTimeMillis()) edit.putString(reminder.getString("id"), reminder.toString());
             }
-
-        } catch (SecurityException e) {
-            // Exact alarm access may have been revoked.
-            if (Build.VERSION.SDK_INT >= 23) {
-                manager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        timestamp,
-                        pendingIntent
-                );
-            }
-        }
+            if (!edit.commit()) throw new IllegalStateException("Cannot persist reminders");
+            cancelLegacy(context);
+            restore(context);
+        } catch (Exception e) { android.util.Log.e("MashghBan", "Could not replace reminders", e); }
     }
-
-    // Cancel a scheduled notification.
-    public static void cancel(Context context, int notificationId) {
-
-        AlarmManager manager = (AlarmManager)
-                context.getSystemService(Context.ALARM_SERVICE);
-
-        Intent intent = new Intent(context, ReminderReceiver.class);
-        intent.setAction(ACTION_REMIND);
-
-        PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                context,
-                notificationId,
-                intent,
-                PendingIntent.FLAG_NO_CREATE |
-                PendingIntent.FLAG_IMMUTABLE
-        );
-
-        if (pendingIntent != null) {
-            if (manager != null)
-                manager.cancel(pendingIntent);
-
-            pendingIntent.cancel();
-        }
-
-        removeStored(context, notificationId);
-    }
-
-    // Remove the saved entry after firing or canceling.
-    static void removeStored(Context context, int notificationId) {
-
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .remove(TIME_PREFIX + notificationId)
-                .remove(TEXT_PREFIX + notificationId)
-                .apply();
-    }
-
-    // Restore pending notifications after reboot.
-    public static void restore(Context context) {
-
-        SharedPreferences prefs = context.getSharedPreferences(
-                PREFS, Context.MODE_PRIVATE);
-
-        Map<String, ?> entries = prefs.getAll();
-        long now = System.currentTimeMillis();
-
-        for (Map.Entry<String, ?> entry : entries.entrySet()) {
-
-            String key = entry.getKey();
-
-            if (!key.startsWith(TIME_PREFIX))
-                continue;
-
+    private static void cancelLegacy(Context context) {
+        SharedPreferences old = context.getSharedPreferences("scheduled_notifications", Context.MODE_PRIVATE);
+        AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        for (String key : old.getAll().keySet()) {
+            if (!key.startsWith("time_")) continue;
             try {
-                int id = Integer.parseInt(
-                        key.substring(TIME_PREFIX.length()));
-
-                long timestamp = (Long) entry.getValue();
-                String message = prefs.getString(
-                        TEXT_PREFIX + id, null);
-
-                if (timestamp > now && message != null) {
-                    registerAlarm(context, id, timestamp, message);
-                } else {
-                    removeStored(context, id);
-                }
-
-            } catch (Exception e) {
-                e.printStackTrace();
+                int id = Integer.parseInt(key.substring(5));
+                Intent intent = new Intent(context, ReminderReceiver.class).setAction("org.qtproject.example.ACTION_REMIND");
+                PendingIntent pending = PendingIntent.getBroadcast(context, id, intent, PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                if (pending != null) { if (alarm != null) alarm.cancel(pending); pending.cancel(); }
+            } catch (NumberFormatException ignored) { }
+        }
+        old.edit().clear().apply();
+    }
+    public static synchronized void restore(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        for (String id : prefs.getAll().keySet()) {
+            try {
+                JSONObject reminder = new JSONObject(prefs.getString(id, "{}"));
+                long at = reminder.getLong("at");
+                if (at > System.currentTimeMillis()) register(context, id, at);
+                else { cancel(context, id); prefs.edit().remove(id).apply(); }
+            } catch (Exception e) { android.util.Log.e("MashghBan", "Could not restore reminder", e); }
+        }
+    }
+    public static synchronized void deliver(Context context, String id) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String saved = prefs.getString(id, null);
+        if (saved == null) return;
+        try {
+            JSONObject reminder = new JSONObject(saved);
+            long now = System.currentTimeMillis();
+            if (now < reminder.getLong("at") - 1000) return;
+            if (now < Math.min(reminder.getLong("deadline"), reminder.getLong("at") + 5 * 60 * 1000)) {
+                NotificationClient.notify(context, id, reminder.getString("title"), reminder.getString("body"));
             }
-        }
+        } catch (Exception e) { android.util.Log.e("MashghBan", "Could not deliver reminder", e); }
+        prefs.edit().remove(id).commit();
     }
-
-    // Ask for Android 13+ notification permission.
-    public static void requestNotificationPermission(Context context) {
-
-        if (notificationPermissionRequested)
-            return;
-
-        if (Build.VERSION.SDK_INT >= 33 &&
-            context instanceof Activity &&
-            context.checkSelfPermission(
-                    Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED) {
-
-            notificationPermissionRequested = true;
-
-            Activity activity = (Activity) context;
-
-            activity.runOnUiThread(() ->
-                    activity.requestPermissions(
-                            new String[]{
-                                    Manifest.permission.POST_NOTIFICATIONS
-                            },
-                            1001
-                    )
-            );
+    public static int permissionState(Context context) {
+        NotificationManager notifications = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if ((Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            || (Build.VERSION.SDK_INT >= 24 && notifications != null && !notifications.areNotificationsEnabled())) return 0;
+        if (Build.VERSION.SDK_INT >= 26 && notifications != null) {
+            android.app.NotificationChannel channel = notifications.getNotificationChannel(NotificationClient.CHANNEL_ID);
+            if (channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return 0;
         }
+        AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        return Build.VERSION.SDK_INT >= 31 && alarm != null && !alarm.canScheduleExactAlarms() ? 1 : 2;
     }
-
-    // Optional: ask the user to allow precise alarm timing.
-    public static void requestExactAlarmPermission(Context context) {
-
-        if (Build.VERSION.SDK_INT < 31 ||
-            !(context instanceof Activity)) {
-            return;
-        }
-
-        AlarmManager manager = (AlarmManager)
-                context.getSystemService(Context.ALARM_SERVICE);
-
-        if (manager == null || manager.canScheduleExactAlarms())
-            return;
-
+    public static void requestPermissions(Context context) {
+        if (!(context instanceof Activity)) return;
         Activity activity = (Activity) context;
-
         activity.runOnUiThread(() -> {
-            Intent intent = new Intent(
-                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    Uri.parse("package:" + context.getPackageName())
-            );
-
-            activity.startActivity(intent);
+            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+                return;
+            }
+            AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (Build.VERSION.SDK_INT >= 31 && alarm != null && !alarm.canScheduleExactAlarms()) {
+                activity.startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.getPackageName())));
+            } else if (permissionState(context) == 0) {
+                activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName()));
+            }
         });
     }
 }

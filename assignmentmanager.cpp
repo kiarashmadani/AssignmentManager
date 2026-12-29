@@ -3,12 +3,19 @@
 #endif
 
 #include "assignmentmanager.h"
+#include "notificationmanager.h"
+#include <QUuid>
+#include <QSaveFile>
+#include <QSet>
 
 AssignmentManager::AssignmentManager(QObject *parent)
     : QAbstractListModel{parent}
 {
     loadFromFiles();
     m_netManager = new QNetworkAccessManager(this);
+    m_notifications = new NotificationManager(this);
+    connect(m_notifications, &NotificationManager::changed, this, &AssignmentManager::notificationChanged);
+    updateNotifications();
 }
 
 int AssignmentManager::rowCount(const QModelIndex &parent) const
@@ -95,6 +102,11 @@ bool AssignmentManager::addAssignment(
         return false;
     }
 
+    if (!QTime(hour, minute).isValid()) {
+        emit validationError(tr("Please select a valid time!"));
+        return false;
+    }
+
     Assignment addedAssignment;
 
     addedAssignment.title = title.trimmed();
@@ -102,24 +114,18 @@ bool AssignmentManager::addAssignment(
     addedAssignment.course = course.trimmed();
     addedAssignment.dueTime = QTime(hour, minute);
     addedAssignment.dueDate = dueDate;
+    addedAssignment.deadlineTimestamp = QDateTime(dueDate, addedAssignment.dueTime).toMSecsSinceEpoch();
     addedAssignment.isCompleted = false;
     addedAssignment.isUrgent = isUrgent;
 
-    addedAssignment.id =
-        addedAssignment.dueTime.hour() +
-        addedAssignment.dueTime.minute() +
-        addedAssignment.dueDate.day() +
-        addedAssignment.dueDate.month() +
-        addedAssignment.dueDate.year() +
-        QDateTime::currentSecsSinceEpoch();
+    addedAssignment.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
     int newRow = static_cast<int>(m_assignments.size());
     beginInsertRows(QModelIndex(), newRow, newRow);
     m_assignments.push_back(addedAssignment);
-    saveToFiles();
     endInsertRows();
+    saveToFiles();
 
-    scheduleNotification(addedAssignment);
     emit statesChanged();
     return true;
 }
@@ -161,6 +167,8 @@ void AssignmentManager::saveToFiles()
     for (const auto& item : m_assignments)
     {
         QJsonObject obj;
+        obj["id"]          = item.id;
+        obj["deadlineTimestamp"] = item.deadlineTimestamp;
         obj["title"]       = item.title;
         obj["description"] = item.description;
         obj["course"]      = item.course;
@@ -173,11 +181,15 @@ void AssignmentManager::saveToFiles()
     }
 
     QJsonDocument doc(array);
-    QFile file(filePath);
+    QSaveFile file(filePath);
     if (file.open(QIODevice::WriteOnly))
     {
         file.write(doc.toJson());
-        file.close();
+        if (!file.commit()) {
+            updateNotifications();
+            emit validationError(tr("Could not save assignments."));
+            return;
+        }
 
 #ifdef __EMSCRIPTEN__
         EM_ASM(
@@ -188,6 +200,10 @@ void AssignmentManager::saveToFiles()
         );
 #endif
     }
+    else {
+        emit validationError(tr("Could not save assignments."));
+    }
+    updateNotifications();
 }
 
 void AssignmentManager::loadFromFiles()
@@ -199,9 +215,16 @@ void AssignmentManager::loadFromFiles()
         return;
 
     QByteArray data = file.readAll();
+    file.close(); // Windows cannot atomically replace a file still open for reading.
     QJsonDocument doc = QJsonDocument::fromJson(data);
     QJsonArray array = doc.array();
 
+    if (doc.isNull() || !doc.isArray()) {
+        emit validationError(tr("Could not read saved assignments."));
+        return;
+    }
+    bool migrated = false;
+    QSet<QString> ids;
     beginResetModel();
     m_assignments.clear();
     for (const auto& val : array)
@@ -209,17 +232,30 @@ void AssignmentManager::loadFromFiles()
         QJsonObject obj = val.toObject();
         Assignment item;
 
+        item.id = obj["id"].toString();
+        if (QUuid(item.id).isNull() || ids.contains(item.id)) {
+            item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            migrated = true;
+        }
+        ids.insert(item.id);
         item.title       = obj["title"].toString();
         item.description = obj["description"].toString();
         item.course      = obj["course"].toString();
         item.dueDate     = QDate::fromString(obj["dueDate"].toString(), Qt::ISODate);
         item.dueTime     = QTime::fromString(obj["dueTime"].toString(), "HH:mm");
+        item.deadlineTimestamp = obj["deadlineTimestamp"].toInteger();
+        if (!item.deadlineTimestamp && item.dueDate.isValid() && item.dueTime.isValid()) {
+            item.deadlineTimestamp = QDateTime(item.dueDate, item.dueTime).toMSecsSinceEpoch();
+            migrated = true;
+        }
         item.isCompleted = obj["isCompleted"].toBool();
         item.isUrgent    = obj["isUrgent"].toBool();
 
         m_assignments.push_back(item);
     }
     endResetModel();
+    if (migrated) saveToFiles();
+    else updateNotifications();
     emit statesChanged();
 }
 
@@ -419,72 +455,20 @@ QString AssignmentManager::getSavedLanguage() const
 #endif
 }
 
-QVector<QDateTime> AssignmentManager::calculateNotificationTime(const Assignment &assignment)
+void AssignmentManager::updateNotifications()
 {
-    QDateTime deadline(assignment.dueDate, assignment.dueTime);
-
-    return {
-        deadline.addDays(-2),
-        deadline.addDays(-1),
-        deadline.addSecs(-12 * 3600),
-        deadline.addSecs(-6 * 3600),
-        deadline.addSecs(-3600)
-    };
-}
-
-void AssignmentManager::scheduleNotification(const Assignment &assignment)
-{
-#ifdef Q_OS_ANDROID
-
-    if (assignment.isCompleted)
-        return;
-
-    QVector<QDateTime> times = calculateNotificationTime(assignment);
-
-    QJniObject context = QNativeInterface::QAndroidApplication::context();
-
-    const QStringList descriptions = {
-        tr("in 2 days"),
-        tr("tomorrow"),
-        tr("in 12 hours"),
-        tr("in 6 hours"),
-        tr("in 1 hour")
-    };
-
-    for (int i = 0; i < times.size(); i++)
-    {
-        // has passed?
-        if (times[i] <= QDateTime::currentDateTime())
-            continue;
-
-        const int notificationID =
-            static_cast<int>(assignment.id*10 + i);
-
-        const jlong timestamp =
-            static_cast<jlong>(times[i].toMSecsSinceEpoch());
-
-        QString message = QString(tr("%1 is %2!"))
-        .arg(assignment.title)
-        .arg(descriptions[i]);
-
-        QJniObject javaMessage = QJniObject::fromString(message);
-
-        QJniObject::callStaticMethod<void>(
-            "org/qtproject/example/NotificationScheduler",
-            "schedule",
-            "(Landroid/content/Context;IJLjava/lang/String;)V",
-            context.object<jobject>(),
-            notificationID,
-            timestamp,
-            javaMessage.object<jstring>()
-        );
-
-        qDebug().noquote() << "Notification message:" << message;
+    if (!m_notifications) return;
+    QJsonArray assignments;
+    for (const auto &item : m_assignments) {
+        if (!item.dueDate.isValid() || !item.dueTime.isValid()) continue;
+        assignments.append(QJsonObject {{"id", item.id}, {"title", item.title}, {"course", item.course},
+            {"deadline", item.deadlineTimestamp}, {"isCompleted", item.isCompleted}});
     }
-
-#endif
-
+    m_notifications->update(assignments);
 }
 
-
-
+bool AssignmentManager::notificationEnabled() const { return m_notifications->enabled(); }
+QString AssignmentManager::notificationStatus() const { return m_notifications->status(); }
+void AssignmentManager::setNotificationLanguage(const QString &language) { m_notifications->setLanguage(language); }
+void AssignmentManager::enableNotifications() { m_notifications->enable(); }
+void AssignmentManager::disableNotifications() { m_notifications->disable(); }
