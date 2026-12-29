@@ -7,8 +7,6 @@
 #include <QDate>
 #include <QTime>
 #include <QDateTime>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QByteArray>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -17,6 +15,10 @@
 #include <QDir>
 
 struct Assignment {
+    QString externalId;
+    QString sourceScope;
+    QDateTime remoteDeadline;
+    qint64 remoteUpdatedAt = 0;
     QString title;
     QString description;
     QString course;
@@ -53,10 +55,13 @@ public:
         DeadlineMinutesRole,
         IsCompletedRole,
         IsOverdueRole,
-        IsUrgentRole
+        IsUrgentRole,
+        ExternalIdRole,
+        SourceScopeRole,
+        DeadlineRole
     };
 
-    explicit AssignmentManager(QObject *parent = nullptr);
+    explicit AssignmentManager(QObject *parent = nullptr, const QString &storageFile = QString());
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QHash<int, QByteArray> roleNames() const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
@@ -84,6 +89,9 @@ public slots:
 
     void toggleCompleted(int row);
     bool deleteAssignment(int row);
+    bool mergeMoodleAssignments(const QJsonArray &assignments, const QString &sourceScope);
+    // Empty scope clears all imported cards, never manual cards.
+    void clearMoodleAssignments(const QString &sourceScope = QString());
     void getCalendarOnline();
     void saveToFiles();
     void loadFromFiles();
@@ -93,7 +101,7 @@ public slots:
 
 private:
     std::vector<Assignment> m_assignments;
-    QNetworkAccessManager *m_netManager = nullptr;
+    QString m_storageFile;
 
 signals:
     void validationError(const QString& msg);

@@ -1,0 +1,115 @@
+     QJsonDocument doc = QJsonDocument::fromJson(data);
+     QJsonArray array = doc.array();
++    bool assignedIds = false;
+ 
+     beginResetModel();
+     m_assignments.clear();
+@@ -209,6 +223,12 @@ void AssignmentManager::loadFromFiles()
+         QJsonObject obj = val.toObject();
+         Assignment item;
+ 
++        item.id = obj["id"].toString();
++        if (item.id.isEmpty()) {
++            item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
++            assignedIds = true;
++        }
++
+         item.title       = obj["title"].toString();
+         item.description = obj["description"].toString();
+         item.course      = obj["course"].toString();
+@@ -220,6 +240,9 @@ void AssignmentManager::loadFromFiles()
+         m_assignments.push_back(item);
+     }
+     endResetModel();
++    file.close();
++    if (assignedIds)
++        saveToFiles();
+     emit statesChanged();
+ }
+ 
+@@ -232,9 +255,14 @@ void AssignmentManager::toggleCompleted(int row)
+     bool isCompleted = m_assignments[row].isCompleted;
+     QString title = m_assignments[row].title;
+ 
++    if (isCompleted)
++        cancelNotifications(m_assignments[row]);
++
+     QModelIndex idx = index(row);
+     emit dataChanged(idx, idx, { IsCompletedRole, IsOverdueRole, IsUrgentRole });
+     saveToFiles();
++    if (!isCompleted)
++        scheduleNotification(m_assignments[row]);
+     emit statesChanged();
+     emit assignmentToggled(title, isCompleted);
+ }
+@@ -245,6 +273,7 @@ bool AssignmentManager::deleteAssignment(int row)
+         return false;
+ 
+     QString title = m_assignments[row].title;
++    cancelNotifications(m_assignments[row]);
+     beginRemoveRows(QModelIndex(), row, row);
+     m_assignments.erase(m_assignments.begin() + row);
+     endRemoveRows();
+@@ -457,8 +486,8 @@ void AssignmentManager::scheduleNotification(const Assignment &assignment)
+         if (times[i] <= QDateTime::currentDateTime())
+             continue;
+ 
+-        const int notificationID =
+-            static_cast<int>(assignment.id*10 + i);
++        const auto notificationId = QJniObject::fromString(
++            assignment.id + QLatin1Char(':') + QString::number(i));
+ 
+         const jlong timestamp =
+             static_cast<jlong>(times[i].toMSecsSinceEpoch());
+@@ -472,9 +501,9 @@ void AssignmentManager::scheduleNotification(const Assignment &assignment)
+         QJniObject::callStaticMethod<void>(
+             "org/qtproject/example/NotificationScheduler",
+             "schedule",
+-            "(Landroid/content/Context;IJLjava/lang/String;)V",
++            "(Landroid/content/Context;Ljava/lang/String;JLjava/lang/String;)V",
+             context.object<jobject>(),
+-            notificationID,
++            notificationId.object<jstring>(),
+             timestamp,
+             javaMessage.object<jstring>()
+         );
+@@ -486,5 +515,16 @@ void AssignmentManager::scheduleNotification(const Assignment &assignment)
+ 
+ }
+ 
+-
+-
++void AssignmentManager::cancelNotifications(const Assignment &assignment)
++{
++#ifdef Q_OS_ANDROID
++    const auto context = QNativeInterface::QAndroidApplication::context();
++    const auto id = QJniObject::fromString(assignment.id);
++    QJniObject::callStaticMethod<void>(
++        "org/qtproject/example/NotificationScheduler",
++        "cancelAssignment",
++        "(Landroid/content/Context;Ljava/lang/String;)V",
++        context.object<jobject>(),
++        id.object<jstring>());
++#endif
++}
+diff --git a/assignmentmanager.h b/assignmentmanager.h
+index 25185da..4aabe3c 100644
+--- a/assignmentmanager.h
++++ b/assignmentmanager.h
+@@ -22,7 +22,7 @@
+ #endif
+ 
+ struct Assignment {
+-    int id;
++    QString id;
+     QString title;
+     QString description;
+     QString course;
+@@ -103,6 +103,7 @@ private:
+ 
+     QVector<QDateTime> calculateNotificationTime(const Assignment& assignment);
+     void scheduleNotification(const Assignment& assignment);
++    void cancelNotifications(const Assignment& assignment);
+ 
+ signals:
+     void validationError(const QString& msg);

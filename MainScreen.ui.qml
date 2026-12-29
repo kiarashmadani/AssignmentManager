@@ -13,6 +13,7 @@ Item {
     property alias addButton: addButton
     property alias assignmentsPage: assignmentsPage
     property alias settingsPage: settingsPage
+    property var moodleClient: null
 
     Rectangle {
         id: page
@@ -39,7 +40,7 @@ Item {
             currentIndex: navBar.currentIndex
 
             AssignmentsPage { id: assignmentsPage }
-            SettingsPage { id: settingsPage }
+            SettingsPage { id: settingsPage; moodleClient: root.moodleClient }
         }
     }
 

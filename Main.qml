@@ -46,6 +46,7 @@ Window {
 
         engine.getCalendarOnline()
         syncCurrentThemeToWeb()
+        moodle.restoreSession()
     }
 
     function syncCurrentThemeToWeb() {
@@ -78,6 +79,7 @@ Window {
 
     MainScreen {
         id: mainScreen
+        moodleClient: moodle
         anchors.fill: parent
     }
 
@@ -112,6 +114,40 @@ Window {
 
     AssignmentManager {
         id: engine
+    }
+
+    MoodleClient {
+        id: moodle
+        onAssignmentsReceived: function(assignments, sourceScope) {
+            engine.mergeMoodleAssignments(assignments, sourceScope)
+        }
+        onSessionCleared: function(sourceScope) {
+            engine.clearMoodleAssignments(sourceScope)
+        }
+    }
+
+    Connections {
+        target: mainScreen.settingsPage.moodleConnectButton
+        function onClicked() {
+            moodle.setApiBaseUrl(mainScreen.settingsPage.moodleUrlField.text)
+            if (moodle.lastError.length === 0)
+                moodle.connectToMoodle()
+        }
+    }
+
+    Connections {
+        target: mainScreen.settingsPage.moodleCancelButton
+        function onClicked() { moodle.cancelConnection() }
+    }
+
+    Connections {
+        target: mainScreen.settingsPage.moodleSyncButton
+        function onClicked() { moodle.syncNow() }
+    }
+
+    Connections {
+        target: mainScreen.settingsPage.moodleDisconnectButton
+        function onClicked() { moodle.disconnectFromMoodle() }
     }
 
     Drawer {

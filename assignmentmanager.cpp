@@ -3,12 +3,24 @@
 #endif
 
 #include "assignmentmanager.h"
+#include "moodleassignment.h"
+#include <QFile>
+#include <QSaveFile>
+#include <QHash>
 
-AssignmentManager::AssignmentManager(QObject *parent)
-    : QAbstractListModel{parent}
+static QString getStorageFilePath();
+
+static QDateTime assignmentDeadline(const Assignment &item)
+{
+    return item.remoteDeadline.isValid()
+        ? item.remoteDeadline : QDateTime(item.dueDate, item.dueTime);
+}
+
+AssignmentManager::AssignmentManager(QObject *parent, const QString &storageFile)
+    : QAbstractListModel{parent},
+      m_storageFile(storageFile.isEmpty() ? getStorageFilePath() : storageFile)
 {
     loadFromFiles();
-    m_netManager = new QNetworkAccessManager(this);
 }
 
 int AssignmentManager::rowCount(const QModelIndex &parent) const
@@ -30,7 +42,10 @@ QHash<int, QByteArray> AssignmentManager::roleNames() const
         { DeadlineMinutesRole, "deadlineMinutes" },
         { IsCompletedRole,     "isCompleted" },
         { IsOverdueRole,       "isOverdue" },
-        { IsUrgentRole,        "isUrgent" }
+        { IsUrgentRole,        "isUrgent" },
+        { ExternalIdRole,      "externalId" },
+        { SourceScopeRole,     "sourceScope" },
+        { DeadlineRole,        "deadline" }
     };
 }
 
@@ -42,7 +57,14 @@ QVariant AssignmentManager::data(const QModelIndex &index, int role) const
 
     const Assignment &item = m_assignments[row];
 
+    const QDateTime localDeadline = assignmentDeadline(item).toLocalTime();
     switch (role) {
+    case ExternalIdRole:
+        return item.externalId;
+    case SourceScopeRole:
+        return item.sourceScope;
+    case DeadlineRole:
+        return assignmentDeadline(item);
     case TitleRole:
         return item.title;
     case DescriptionRole:
@@ -56,19 +78,19 @@ QVariant AssignmentManager::data(const QModelIndex &index, int role) const
     case IsOverdueRole: {
         if (item.isCompleted)
             return false;
-        QDateTime deadline(item.dueDate, item.dueTime);
+        const QDateTime deadline = assignmentDeadline(item);
         return deadline < QDateTime::currentDateTime();
     }
     case DayRole:
-        if (item.dueDate == QDate::currentDate())
+        if (localDeadline.date() == QDate::currentDate())
             return tr("Today");
-        if (item.dueDate == QDate::currentDate().addDays(1))
+        if (localDeadline.date() == QDate::currentDate().addDays(1))
             return tr("Tomorrow");
-        return item.dueDate.toString("MMM d");
+        return localDeadline.date().toString("MMM d");
     case DeadlineHoursRole:
-        return item.dueTime.toString("HH");
+        return localDeadline.time().toString("HH");
     case DeadlineMinutesRole:
-        return item.dueTime.toString("mm");
+        return localDeadline.time().toString("mm");
     default:
         return QVariant();
     }
@@ -107,8 +129,8 @@ bool AssignmentManager::addAssignment(
     int newRow = static_cast<int>(m_assignments.size());
     beginInsertRows(QModelIndex(), newRow, newRow);
     m_assignments.push_back(addedAssignment);
-    saveToFiles();
     endInsertRows();
+    saveToFiles();
     emit statesChanged();
     return true;
 }
@@ -144,12 +166,16 @@ static QString getStorageFilePath()
 
 void AssignmentManager::saveToFiles()
 {
-    QString filePath = getStorageFilePath();
+    QString filePath = m_storageFile;
 
     QJsonArray array;
     for (const auto& item : m_assignments)
     {
         QJsonObject obj;
+        obj["externalId"] = item.externalId;
+        obj["sourceScope"] = item.sourceScope;
+        obj["remoteDeadline"] = item.remoteDeadline.toUTC().toString(Qt::ISODateWithMs);
+        obj["remoteUpdatedAt"] = item.remoteUpdatedAt;
         obj["title"]       = item.title;
         obj["description"] = item.description;
         obj["course"]      = item.course;
@@ -162,11 +188,14 @@ void AssignmentManager::saveToFiles()
     }
 
     QJsonDocument doc(array);
-    QFile file(filePath);
+    QSaveFile file(filePath);
     if (file.open(QIODevice::WriteOnly))
     {
-        file.write(doc.toJson());
-        file.close();
+        const QByteArray json = doc.toJson();
+        if (file.write(json) != json.size() || !file.commit()) {
+            emit validationError(tr("Could not save assignments on this device."));
+            return;
+        }
 
 #ifdef __EMSCRIPTEN__
         EM_ASM(
@@ -176,20 +205,25 @@ void AssignmentManager::saveToFiles()
             });
         );
 #endif
+    } else {
+        emit validationError(tr("Could not save assignments on this device."));
     }
 }
 
 void AssignmentManager::loadFromFiles()
 {
-    QString filePath = getStorageFilePath();
+    QString filePath = m_storageFile;
 
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly))
         return;
 
     QByteArray data = file.readAll();
-    QJsonDocument doc = QJsonDocument::fromJson(data);
-    QJsonArray array = doc.array();
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isArray())
+        return;
+    const QJsonArray array = doc.array();
 
     beginResetModel();
     m_assignments.clear();
@@ -197,6 +231,10 @@ void AssignmentManager::loadFromFiles()
     {
         QJsonObject obj = val.toObject();
         Assignment item;
+        item.externalId = obj["externalId"].toString();
+        item.sourceScope = obj["sourceScope"].toString();
+        item.remoteDeadline = QDateTime::fromString(obj["remoteDeadline"].toString(), Qt::ISODateWithMs);
+        item.remoteUpdatedAt = obj["remoteUpdatedAt"].toInteger();
 
         item.title       = obj["title"].toString();
         item.description = obj["description"].toString();
@@ -210,6 +248,87 @@ void AssignmentManager::loadFromFiles()
     }
     endResetModel();
     emit statesChanged();
+}
+
+
+bool AssignmentManager::mergeMoodleAssignments(const QJsonArray &array, const QString &sourceScope)
+{
+    QVector<MoodleAssignment> incoming;
+    QString error;
+    if (sourceScope.isEmpty() || !parseMoodleAssignments(array, &incoming, &error)) {
+        emit validationError(error.isEmpty() ? tr("Missing Moodle connection scope.") : error);
+        return false;
+    }
+    QHash<QString, int> rows;
+    for (int row = 0; row < static_cast<int>(m_assignments.size()); ++row) {
+        const auto &item = m_assignments[row];
+        if (item.sourceScope == sourceScope && !item.externalId.isEmpty())
+            rows.insert(item.externalId, row);
+    }
+    bool changed = false;
+    for (const auto &remote : incoming) {
+        const int existing = rows.value(remote.externalId, -1);
+        if (existing >= 0) {
+            auto &local = m_assignments[existing];
+            if (local.title == remote.title && local.description == remote.description
+                && local.course == remote.course && local.remoteDeadline == remote.deadline
+                && local.remoteUpdatedAt == remote.updatedAt)
+                continue;
+            local.title = remote.title;
+            local.description = remote.description;
+            local.course = remote.course;
+            local.remoteDeadline = remote.deadline;
+            local.remoteUpdatedAt = remote.updatedAt;
+            const auto date = remote.deadline.toLocalTime();
+            local.dueDate = date.date();
+            local.dueTime = date.time();
+            const auto modelIndex = index(existing);
+            emit dataChanged(modelIndex, modelIndex, {TitleRole, DescriptionRole, CourseRole,
+                DayRole, DeadlineHoursRole, DeadlineMinutesRole, IsOverdueRole, DeadlineRole});
+        } else {
+            Assignment item;
+            item.externalId = remote.externalId;
+            item.sourceScope = sourceScope;
+            item.title = remote.title;
+            item.description = remote.description;
+            item.course = remote.course;
+            item.remoteDeadline = remote.deadline;
+            item.remoteUpdatedAt = remote.updatedAt;
+            const auto date = remote.deadline.toLocalTime();
+            item.dueDate = date.date();
+            item.dueTime = date.time();
+            const int row = static_cast<int>(m_assignments.size());
+            beginInsertRows(QModelIndex(), row, row);
+            m_assignments.push_back(item);
+            endInsertRows();
+            rows.insert(item.externalId, row);
+        }
+        changed = true;
+    }
+    // A missing remote record is retained until the server defines deletion semantics.
+    if (changed) {
+        saveToFiles();
+        emit statesChanged();
+    }
+    return true;
+}
+
+void AssignmentManager::clearMoodleAssignments(const QString &sourceScope)
+{
+    bool changed = false;
+    for (int row = static_cast<int>(m_assignments.size()) - 1; row >= 0; --row) {
+        const auto &item = m_assignments[row];
+        if (item.externalId.isEmpty() || (!sourceScope.isEmpty() && item.sourceScope != sourceScope))
+            continue;
+        beginRemoveRows(QModelIndex(), row, row);
+        m_assignments.erase(m_assignments.begin() + row);
+        endRemoveRows();
+        changed = true;
+    }
+    if (changed) {
+        saveToFiles();
+        emit statesChanged();
+    }
 }
 
 void AssignmentManager::toggleCompleted(int row)
@@ -265,7 +384,7 @@ int AssignmentManager::dueCompleteToday() const
     int count = 0;
     QDate today = QDate::currentDate();
     for (const auto &item : m_assignments) {
-        if (item.dueDate == today && !item.isCompleted)
+        if (assignmentDeadline(item).toLocalTime().date() == today && !item.isCompleted)
             count++;
     }
     return count;
@@ -276,7 +395,7 @@ int AssignmentManager::overdueCount() const
     int count = 0;
     QDateTime now = QDateTime::currentDateTime();
     for (const auto &item : m_assignments) {
-        if (!item.isCompleted && QDateTime(item.dueDate, item.dueTime) < now)
+        if (!item.isCompleted && assignmentDeadline(item) < now)
             count++;
     }
     return count;
@@ -297,7 +416,7 @@ int AssignmentManager::urgentPendingCount() const
     int count = 0;
     QDateTime now = QDateTime::currentDateTime();
     for (const auto &item : m_assignments) {
-        if (item.isUrgent && !item.isCompleted && QDateTime(item.dueDate, item.dueTime) >= now)
+        if (item.isUrgent && !item.isCompleted && assignmentDeadline(item) >= now)
             count++;
     }
     return count;

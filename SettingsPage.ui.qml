@@ -9,6 +9,12 @@ Item {
     height: Constants.height
     property alias themeGroup: themeGroup
     property alias languageGroup: languageGroup
+    property var moodleClient: null
+    property alias moodleUrlField: moodleUrlField
+    property alias moodleConnectButton: moodleConnectButton
+    property alias moodleCancelButton: moodleCancelButton
+    property alias moodleSyncButton: moodleSyncButton
+    property alias moodleDisconnectButton: moodleDisconnectButton
 
     Rectangle {
         id: page
@@ -92,7 +98,10 @@ Item {
                                 spacing: 3
 
                                 Text {
-                                    text: qsTr("Academic Scholar")
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: root.moodleClient && root.moodleClient.connected
+                                        ? root.moodleClient.fullName : qsTr("Academic Scholar")
                                     color: Constants.foreground
                                     font.pixelSize: Constants.titleSize - 4
                                     font.bold: true
@@ -100,11 +109,152 @@ Item {
                                 }
 
                                 Text {
-                                    text: qsTr("Assignment Manager Pro • Level 4")
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    text: root.moodleClient && root.moodleClient.connected
+                                        ? qsTr("Connected to Moodle") : qsTr("Your assignments, in one place")
                                     color: Constants.mutedForeground
                                     font.pixelSize: Constants.captionSize
                                     font.family: Constants.fontFamily
                                 }
+                            }
+                        }
+                    }
+
+                    // Moodle connection controls; actions are wired in Main.qml.
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: moodleLayout.implicitHeight + 32
+                        radius: 20
+                        color: Constants.card
+                        border.width: 1
+                        border.color: Constants.border
+
+                        ColumnLayout {
+                            id: moodleLayout
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 16
+                            spacing: 12
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("UNIVERSITY CONNECTION")
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize
+                                font.weight: Font.DemiBold
+                                color: Constants.mutedForeground
+                                wrapMode: Text.Wrap
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("Connect Moodle to import your assignments. Sign in securely in your browser.")
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize
+                                color: Constants.foreground
+                                wrapMode: Text.Wrap
+                            }
+
+                            TextField {
+                                id: moodleUrlField
+                                objectName: "moodleUrlField"
+                                Layout.fillWidth: true
+                                implicitHeight: 48
+                                text: root.moodleClient ? root.moodleClient.apiBaseUrl : ""
+                                placeholderText: qsTr("Moodle plugin address")
+                                enabled: root.moodleClient && !root.moodleClient.connected && !root.moodleClient.pairing
+                                selectByMouse: true
+                                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize
+                                color: Constants.foreground
+                                placeholderTextColor: Constants.mutedForeground
+                                leftPadding: 12
+                                rightPadding: 12
+                                background: Rectangle {
+                                    radius: 12
+                                    color: Constants.background
+                                    border.color: moodleUrlField.activeFocus ? Constants.primary : Constants.border
+                                    border.width: 1
+                                }
+                                Accessible.name: qsTr("Moodle plugin address")
+                            }
+
+                            BusyIndicator {
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                running: root.moodleClient && (root.moodleClient.pairing || root.moodleClient.syncing)
+                                visible: running
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: root.moodleClient ? root.moodleClient.statusMessage : ""
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize
+                                color: Constants.mutedForeground
+                                wrapMode: Text.Wrap
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: root.moodleClient ? root.moodleClient.lastError : ""
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize
+                                color: Constants.destructive
+                                wrapMode: Text.Wrap
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: root.moodleClient && root.moodleClient.connected && text.length > 0
+                                text: root.moodleClient && !isNaN(root.moodleClient.lastSuccessfulSync.getTime())
+                                    ? qsTr("Last synced: %1").arg(Qt.formatDateTime(root.moodleClient.lastSuccessfulSync, "yyyy-MM-dd HH:mm")) : ""
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize - 1
+                                color: Constants.mutedForeground
+                                wrapMode: Text.Wrap
+                            }
+
+                            GlassButton {
+                                id: moodleConnectButton
+                                objectName: "moodleConnectButton"
+                                Layout.fillWidth: true
+                                text: qsTr("Connect Moodle")
+                                primary: true
+                                visible: root.moodleClient && !root.moodleClient.connected && !root.moodleClient.pairing
+                            }
+
+                            GlassButton {
+                                id: moodleCancelButton
+                                objectName: "moodleCancelButton"
+                                Layout.fillWidth: true
+                                text: qsTr("Cancel connection")
+                                visible: root.moodleClient && root.moodleClient.pairing
+                            }
+
+                            GlassButton {
+                                id: moodleSyncButton
+                                objectName: "moodleSyncButton"
+                                Layout.fillWidth: true
+                                text: qsTr("Sync now")
+                                primary: true
+                                visible: root.moodleClient && root.moodleClient.connected
+                                enabled: root.moodleClient && !root.moodleClient.syncing
+                                opacity: enabled ? 1 : 0.5
+                            }
+
+                            GlassButton {
+                                id: moodleDisconnectButton
+                                objectName: "moodleDisconnectButton"
+                                Layout.fillWidth: true
+                                text: qsTr("Disconnect Moodle")
+                                visible: root.moodleClient && root.moodleClient.connected
                             }
                         }
                     }

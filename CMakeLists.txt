@@ -47,6 +47,9 @@ qt_add_qml_module(appAssignmentManager
         GlassToast.ui.qml
         DynamicMetricBadge.qml
     SOURCES assignmentmanager.h assignmentmanager.cpp
+        moodleclient.h moodleclient.cpp
+        moodleassignment.h moodleassignment.cpp
+        moodlecredentials.h moodlecredentials.cpp
     RESOURCES
         fonts/Vazirmatn-Regular.ttf
         fonts/Vazirmatn-Bold.ttf
@@ -103,4 +106,9 @@ add_custom_command(TARGET appAssignmentManager POST_BUILD
         ${CMAKE_CURRENT_SOURCE_DIR}/icons
         $<TARGET_FILE_DIR:appAssignmentManager>/icons
 )
+endif()
+
+# Windows protects Moodle bearer credentials using the current user's DPAPI key.
+if(WIN32)
+    target_link_libraries(appAssignmentManager PRIVATE crypt32)
 endif()
