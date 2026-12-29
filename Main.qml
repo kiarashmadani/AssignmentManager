@@ -35,6 +35,7 @@ Window {
             Qt.uiLanguage = appSettings.languageCode
         }
 
+        engine.setNotificationLanguage(Qt.uiLanguage)
         mainScreen.assignmentsPage.assignmentList.model = engine
 
         // Set wheels immediately from saved cache (offline-ready!)
@@ -106,9 +107,18 @@ Window {
         function onClicked(button) {
             Qt.uiLanguage = button.languageCode
             appSettings.languageCode = button.languageCode
+            engine.setNotificationLanguage(button.languageCode)
             syncCurrentThemeToWeb()
         }
     }
+
+    Connections {
+        target: mainScreen.settingsPage
+        function onEnableNotificationsRequested() { engine.enableNotifications() }
+        function onDisableNotificationsRequested() { engine.disableNotifications() }
+    }
+    Binding { target: mainScreen.settingsPage; property: "notificationEnabled"; value: engine.notificationEnabled }
+    Binding { target: mainScreen.settingsPage; property: "notificationStatus"; value: engine.notificationStatus }
 
     AssignmentManager {
         id: engine

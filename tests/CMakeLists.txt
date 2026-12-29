@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.16)
+project(MashghBanNotificationTests LANGUAGES CXX)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_CXX_STANDARD 17)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Network Test Svg)
+add_executable(tst_notifications tst_notifications.cpp
+    ../assignmentmanager.cpp ../assignmentmanager.h ../notificationplan.cpp
+    ../notificationmanager.cpp ../notificationmanager.h ../windowsnotificationregistration.cpp)
+target_include_directories(tst_notifications PRIVATE ..)
+target_link_libraries(tst_notifications PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Test)
+qt_add_resources(tst_notifications messages PREFIX "/" BASE .. FILES ../notifications/messages.json)
+if(WIN32)
+    add_subdirectory(../notifications windows-helper)
+    add_dependencies(tst_notifications MashghBanReminderHelper)
+    add_custom_command(TARGET tst_notifications POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MASHGHBAN_REMINDER_HELPER}" "$<TARGET_FILE_DIR:tst_notifications>/MashghBan.Reminders.exe")
+    target_link_libraries(tst_notifications PRIVATE ole32 shell32 propsys uuid)
+endif()
+enable_testing()
+add_test(NAME notifications COMMAND tst_notifications)
+add_executable(render_app_icons render_app_icons.cpp)
+target_link_libraries(render_app_icons PRIVATE Qt6::Core Qt6::Gui Qt6::Svg)

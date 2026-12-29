@@ -3,7 +3,7 @@
 
 #include <QAbstractListModel>
 #include <qqml.h>
-#include <vector>
+#include <QVector>
 #include <QDate>
 #include <QTime>
 #include <QDateTime>
@@ -16,7 +16,16 @@
 #include <QStandardPaths>
 #include <QDir>
 
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QCoreApplication>
+#endif
+
+class NotificationManager;
+
 struct Assignment {
+    QString id;
+    qint64 deadlineTimestamp = 0;
     QString title;
     QString description;
     QString course;
@@ -43,7 +52,11 @@ class AssignmentManager : public QAbstractListModel
     Q_PROPERTY(qreal    urgentRatio             READ urgentRatio            NOTIFY statesChanged FINAL)
     Q_PROPERTY(qreal    urgentPendingRatio      READ urgentPendingRatio     NOTIFY statesChanged FINAL)
 
+    Q_PROPERTY(bool notificationEnabled READ notificationEnabled NOTIFY notificationChanged)
+    Q_PROPERTY(QString notificationStatus READ notificationStatus NOTIFY notificationChanged)
 public:
+    bool notificationEnabled() const;
+    QString notificationStatus() const;
     enum Roles {
         TitleRole = Qt::UserRole + 1,
         DescriptionRole,
@@ -85,6 +98,9 @@ public slots:
     void toggleCompleted(int row);
     bool deleteAssignment(int row);
     void getCalendarOnline();
+    void setNotificationLanguage(const QString &language);
+    void enableNotifications();
+    void disableNotifications();
     void saveToFiles();
     void loadFromFiles();
     void syncThemeToWeb(int themeIndex, const QString &languageCode, const QString &bg, const QString &primary, const QString &accent, const QString &secondary, bool isDark);
@@ -92,10 +108,14 @@ public slots:
     QString getSavedLanguage() const;
 
 private:
-    std::vector<Assignment> m_assignments;
+    QVector<Assignment> m_assignments;
     QNetworkAccessManager *m_netManager = nullptr;
 
+    NotificationManager *m_notifications = nullptr;
+    void updateNotifications();
+
 signals:
+    void notificationChanged();
     void validationError(const QString& msg);
     void onlineCalendarReady(int year, int month, int day, int hour, int minute);
     void statesChanged();

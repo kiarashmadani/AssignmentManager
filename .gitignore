@@ -136,3 +136,9 @@ ehthumbs.db
 
 # Internal Product Strategy
 PRODUCT_STRATEGY.md
+
+# Reminder server secrets and persistent runtime data
+server/node_modules/
+server/.env
+server/data/
+server/*.sqlite*
