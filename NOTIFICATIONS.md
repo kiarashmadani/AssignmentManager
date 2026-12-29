@@ -59,8 +59,8 @@ existing one and never prints private keys. Configure it:
     VAPID_PUBLIC_KEY=<generated public key>
     VAPID_PRIVATE_KEY=<generated private key>
     VAPID_SUBJECT=mailto:your-real-contact@example.com
-    APP_URL=https://app.mashghban.ir/
-    ALLOWED_ORIGINS=https://app.mashghban.ir
+    APP_URL=https://kiarashmadani.github.io/AssignmentManager/
+    ALLOWED_ORIGINS=https://kiarashmadani.github.io
     DB_PATH=./data/reminders.sqlite
     HOST=127.0.0.1
     PORT=8080
