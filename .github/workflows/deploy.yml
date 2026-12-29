@@ -81,14 +81,12 @@ jobs:
           # Copy vector SVG icons and language translation dictionaries
           cp -r icons dist/
           cp build/*.qm dist/ || true
-          # Add custom domain CNAME record
-          echo "app.mashghban.ir" > dist/CNAME
 
       - name: Configure public reminder service URL
         env:
           REMINDER_API_URL: ${{ vars.NOTIFICATIONS_API_URL }}
         run: |
-          node -e 'const fs=require("fs"); const url=process.env.REMINDER_API_URL || ""; if(url && new URL(url).protocol!=="https:") throw new Error("Reminder API must use HTTPS"); fs.writeFileSync("dist/notifications-config.js", "window.MASHGHBAN_NOTIFICATIONS_API = " + JSON.stringify(url) + ";\n");'
+          node -e 'const fs=require("fs"); const url=process.env.REMINDER_API_URL; if(url) { if(new URL(url).protocol!=="https:") throw new Error("Reminder API must use HTTPS"); fs.writeFileSync("dist/notifications-config.js", "window.MASHGHBAN_NOTIFICATIONS_API = " + JSON.stringify(url) + ";\n"); }'
 
       # Step 8: Upload the static bundle to GitHub Pages staging
       - name: Upload Pages Artifact

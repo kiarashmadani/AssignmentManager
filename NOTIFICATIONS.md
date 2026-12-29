@@ -38,6 +38,11 @@ automatic scrolling to a particular card is not implemented.
 
 ## Web service setup
 
+For managed Cloudflare hosting without a VPS, use the alternative in
+[cloudflare/README.md](cloudflare/README.md). It implements the same API using
+Workers, D1, a minute cron and a delivery queue. The setup below documents the
+original Node/SQLite option.
+
 Static GitHub Pages hosting cannot run the reminder scheduler. Deploy server/
 on an always-running HTTPS host with persistent local storage. Native Android
 and Windows notifications do not need this server.
@@ -92,8 +97,9 @@ Example Caddy reverse proxy configuration (replace the hostname):
         reverse_proxy 127.0.0.1:8080
     }
 
-The service endpoint remains unconfigured in source until hosting is available.
-These changes do not deploy the API or update the live Pages site.
+The Cloudflare API URL is configured in notifications-config.js. A nonempty
+NOTIFICATIONS_API_URL repository variable overrides it during a Pages build.
+Publishing client changes still requires running the Pages workflow.
 
 ## API and stored data
 
