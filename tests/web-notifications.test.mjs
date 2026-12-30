@@ -111,3 +111,41 @@ test('iOS installation and missing server are explained before requesting permis
   assert.ok(unconfigured.client.status('en').includes('not connected'));
   assert.ok(!unconfigured.order.includes('permission'));
 });
+
+test('connection is confirmed only after sync succeeds and clears on permission or service failure', async () => {
+  const b = browser();
+  assert.equal(b.client.connected(), false);
+  const fetch = b.context.fetch;
+  let finishSync;
+  const syncGate = new Promise(resolve => { finishSync = resolve; });
+  b.context.fetch = async (url, options) => {
+    if (options.method === 'PUT') await syncGate;
+    return fetch(url, options);
+  };
+  const enabling = b.client.enable();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(b.client.enabled(), true);
+  assert.equal(b.client.connected(), false, 'permission alone does not confirm a connection');
+  finishSync();
+  await enabling;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(b.client.connected(), true);
+
+  b.context.Notification.permission = 'denied';
+  assert.equal(b.client.connected(), false);
+  b.context.Notification.permission = 'granted';
+  assert.equal(b.client.connected(), true);
+
+  b.context.fetch = async () => { throw new Error('Service unavailable'); };
+  b.client.setSnapshot({ language: 'en', assignments: [], reminders: [] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(b.client.enabled(), true);
+  assert.equal(b.client.connected(), false, 'failed sync must not leave a green connection');
+
+  b.context.fetch = fetch;
+  await b.client.enable();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(b.client.connected(), true);
+  await b.client.disable();
+  assert.equal(b.client.connected(), false);
+});

@@ -6,6 +6,8 @@ Button {
     // true = main action (Save): filled with the theme's primary color
     // false = secondary action (Cancel): see-through glass
     property bool primary: false
+    property color primaryColor: Constants.primary
+    property color primaryTextColor: Constants.primaryForeground
 
     implicitHeight: 52
     implicitWidth: 120
@@ -35,8 +37,8 @@ Button {
 
             Gradient {
                 id: primaryGrad
-                GradientStop { position: 0.0; color: Qt.lighter(Constants.primary, 1.10) }
-                GradientStop { position: 1.0; color: Qt.darker(Constants.primary, 1.05) }
+                GradientStop { position: 0.0; color: Qt.lighter(glassButton.primaryColor, 1.10) }
+                GradientStop { position: 1.0; color: Qt.darker(glassButton.primaryColor, 1.05) }
             }
 
             Gradient {
@@ -71,7 +73,7 @@ Button {
             font.family: Constants.fontFamily
             anchors.centerIn: parent
             text: glassButton.text
-            color: glassButton.primary ? Constants.primaryForeground : Constants.foreground
+            color: glassButton.primary ? glassButton.primaryTextColor : Constants.foreground
             font.pixelSize: Constants.bodySize
             font.weight: glassButton.primary ? Font.Bold : Font.DemiBold
             horizontalAlignment: Text.AlignHCenter

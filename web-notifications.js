@@ -132,6 +132,8 @@
   global.MashghBanNotifications = {
     enable, disable,
     enabled: () => state.enabled,
+    connected: () => Boolean(state.enabled && supported() && api && (!ios || installed())
+      && Notification.permission === 'granted' && mode === 'ready'),
     setSnapshot(value) {
       snapshot = { ...value, language: value.language === 'fa' ? 'fa' : 'en' };
       persist().then(() => { if (state.enabled) synchronize(); }).catch(() => { mode = 'offline'; });

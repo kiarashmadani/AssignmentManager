@@ -14,9 +14,10 @@ app (including iPhone/iPad Home Screen installations).
 
 ## Use and native builds
 
-Open Settings and choose Enable reminders. Permission and synchronization
-status appears on the same card. Use Check permissions and connection after
-changing Android/system/browser settings.
+Open Settings and choose Turn on notifications. The glass card shows a green
+checkmark and Connected once reminder setup succeeds. If permission or
+synchronization needs attention, the card explains why and keeps Turn on
+notifications available to retry after changing system/browser settings.
 
 Android uses AlarmManager and a receiver, including reboot/package-update
 recovery. Android 13+ notification permission is required; Android 12+ exact

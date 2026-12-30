@@ -10,6 +10,7 @@ Item {
     property alias themeGroup: themeGroup
     property alias languageGroup: languageGroup
     property bool notificationEnabled: false
+    property bool notificationConnected: false
     property string notificationStatus: ""
     signal enableNotificationsRequested()
     signal disableNotificationsRequested()
@@ -170,51 +171,123 @@ Item {
                     }
 
                     Rectangle {
+                        id: notificationCard
                         Layout.fillWidth: true
-                        implicitHeight: notificationLayout.implicitHeight + 32
-                        radius: 18
-                        color: Constants.card
+                        implicitHeight: notificationLayout.implicitHeight + 36
+                        radius: 20
+                        readonly property color connectedColor: Constants.isDark ? "#82DEB2" : "#167449"
+
+                        // Match the liquid glass surface of the profile card above.
+                        gradient: Gradient {
+                            GradientStop {
+                                position: 0.0
+                                color: Constants.isDark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.92)
+                            }
+                            GradientStop {
+                                position: 1.0
+                                color: Constants.isDark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.80)
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: Constants.card
+                            opacity: Constants.isDark ? 0.45 : 0.25
+                        }
+
                         border.width: 1
-                        border.color: Constants.border
+                        border.color: Constants.isDark ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(0, 0, 0, 0.08)
+
                         ColumnLayout {
                             id: notificationLayout
                             anchors.fill: parent
-                            anchors.margins: 16
-                            spacing: 10
-                            Text {
-                                text: Qt.uiLanguage === "fa" ? "یادآوری ددلاین‌ها" : "Deadline reminders"
-                                color: Constants.foreground
-                                font.family: Constants.fontFamily
-                                font.bold: true
-                                font.pixelSize: Constants.bodySize
+                            anchors.margins: 18
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+
+                                Rectangle {
+                                    Layout.preferredWidth: 42
+                                    Layout.preferredHeight: 42
+                                    radius: 14
+                                    color: Constants.isDark ? Qt.rgba(0.22, 0.74, 0.97, 0.12) : Qt.rgba(0.22, 0.74, 0.97, 0.10)
+                                    border.width: 1
+                                    border.color: Qt.rgba(0.22, 0.74, 0.97, 0.20)
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        source: "icons/clock.svg"
+                                        sourceSize.width: 24
+                                        sourceSize.height: 24
+                                        fillMode: Image.PreserveAspectFit
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: Qt.uiLanguage === "fa" ? "از موعد تحویل جلوتر باش" : "Stay ahead of deadlines"
+                                    wrapMode: Text.WordWrap
+                                    color: Constants.foreground
+                                    font.family: Constants.fontFamily
+                                    font.weight: Font.DemiBold
+                                    font.pixelSize: Constants.bodySize + 2
+                                }
                             }
+
                             Text {
                                 Layout.fillWidth: true
-                                text: Qt.uiLanguage === "fa" ? "یه هفته، سه روز، یه روز، شش ساعت و یه ساعت قبل از تحویل." : "1 week, 3 days, 1 day, 6 hours and 1 hour before the deadline."
+                                text: Qt.uiLanguage === "fa"
+                                    ? "اعلان‌ها رو روشن کن تا قبل از موعد تحویل تکلیف‌هات بهت یادآوری کنیم؛ با خیال راحت برنامه‌ریزی کن و کارها رو به دقیقهٔ آخر ننداز."
+                                    : "Turn on notifications to get a friendly reminder before your assignments are due, so you can plan ahead and skip the last-minute rush."
                                 wrapMode: Text.WordWrap
+                                lineHeight: 1.3
                                 color: Constants.mutedForeground
+                                font.family: Constants.fontFamily
+                                font.pixelSize: Constants.captionSize + 1
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: Qt.uiLanguage === "fa"
+                                    ? "یک هفته، ۳ روز، یک روز، ۶ ساعت و یک ساعت قبل از تحویل"
+                                    : "1 week · 3 days · 1 day · 6 hours · 1 hour before each deadline"
+                                wrapMode: Text.WordWrap
+                                lineHeight: 1.2
+                                color: Constants.mutedForeground
+                                opacity: 0.85
                                 font.family: Constants.fontFamily
                                 font.pixelSize: Constants.captionSize
                             }
+
                             Text {
                                 Layout.fillWidth: true
+                                visible: !root.notificationConnected && root.notificationStatus.length > 0
                                 text: root.notificationStatus
                                 wrapMode: Text.WordWrap
+                                lineHeight: 1.2
                                 color: Constants.mutedForeground
                                 font.family: Constants.fontFamily
                                 font.pixelSize: Constants.captionSize
                             }
-                            Button {
+
+                            GlassButton {
+                                id: notificationButton
                                 Layout.fillWidth: true
-                                text: root.notificationEnabled
-                                    ? (Qt.uiLanguage === "fa" ? "خاموش کردن یادآوری‌ها" : "Turn off reminders")
-                                    : (Qt.uiLanguage === "fa" ? "فعال کردن یادآوری‌ها" : "Enable reminders")
-                                onClicked: root.notificationEnabled ? root.disableNotificationsRequested() : root.enableNotificationsRequested()
-                            }
-                            Button {
-                                Layout.fillWidth: true
-                                visible: root.notificationEnabled
-                                text: Qt.uiLanguage === "fa" ? "بررسی مجوزها و اتصال" : "Check permissions and connection"
+                                Layout.topMargin: 2
+                                primary: true
+                                primaryColor: root.notificationConnected ? notificationCard.connectedColor : Constants.primary
+                                primaryTextColor: root.notificationConnected
+                                    ? (Constants.isDark ? "#102D20" : "#FFFFFF")
+                                    : Constants.primaryForeground
+                                text: root.notificationConnected
+                                    ? (Qt.uiLanguage === "fa" ? "\u2713  متصل شد" : "\u2713  Connected")
+                                    : (Qt.uiLanguage === "fa" ? "روشن کردن اعلان‌ها" : "Turn on notifications")
+                                enabled: !root.notificationConnected
+                                hoverEnabled: enabled
+                                Accessible.description: root.notificationStatus
                                 onClicked: root.enableNotificationsRequested()
                             }
                         }

@@ -53,9 +53,11 @@ class AssignmentManager : public QAbstractListModel
     Q_PROPERTY(qreal    urgentPendingRatio      READ urgentPendingRatio     NOTIFY statesChanged FINAL)
 
     Q_PROPERTY(bool notificationEnabled READ notificationEnabled NOTIFY notificationChanged)
+    Q_PROPERTY(bool notificationConnected READ notificationConnected NOTIFY notificationChanged)
     Q_PROPERTY(QString notificationStatus READ notificationStatus NOTIFY notificationChanged)
 public:
     bool notificationEnabled() const;
+    bool notificationConnected() const;
     QString notificationStatus() const;
     enum Roles {
         TitleRole = Qt::UserRole + 1,

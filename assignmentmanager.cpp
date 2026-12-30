@@ -468,6 +468,7 @@ void AssignmentManager::updateNotifications()
 }
 
 bool AssignmentManager::notificationEnabled() const { return m_notifications->enabled(); }
+bool AssignmentManager::notificationConnected() const { return m_notifications->connected(); }
 QString AssignmentManager::notificationStatus() const { return m_notifications->status(); }
 void AssignmentManager::setNotificationLanguage(const QString &language) { m_notifications->setLanguage(language); }
 void AssignmentManager::enableNotifications() { m_notifications->enable(); }

@@ -118,6 +118,7 @@ Window {
         function onDisableNotificationsRequested() { engine.disableNotifications() }
     }
     Binding { target: mainScreen.settingsPage; property: "notificationEnabled"; value: engine.notificationEnabled }
+    Binding { target: mainScreen.settingsPage; property: "notificationConnected"; value: engine.notificationConnected }
     Binding { target: mainScreen.settingsPage; property: "notificationStatus"; value: engine.notificationStatus }
 
     AssignmentManager {

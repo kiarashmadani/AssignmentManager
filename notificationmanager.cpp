@@ -52,12 +52,26 @@ void NotificationManager::setStatus(const QString &status)
     m_status = status;
     emit changed();
 }
+void NotificationManager::setConnected(bool connected)
+{
+    if (m_connected == connected) return;
+    m_connected = connected;
+    emit changed();
+}
 bool NotificationManager::enabled() const
 {
 #ifdef __EMSCRIPTEN__
     return EM_ASM_INT({ return Boolean(window.MashghBanNotifications?.enabled()); });
 #else
     return m_enabled;
+#endif
+}
+bool NotificationManager::connected() const
+{
+#ifdef __EMSCRIPTEN__
+    return EM_ASM_INT({ return Boolean(window.MashghBanNotifications?.connected?.()); });
+#else
+    return m_enabled && m_connected;
 #endif
 }
 void NotificationManager::setLanguage(const QString &language)
@@ -91,6 +105,7 @@ void NotificationManager::enable()
 }
 void NotificationManager::disable()
 {
+    setConnected(false);
 #ifdef __EMSCRIPTEN__
     EM_ASM({ window.MashghBanNotifications?.disable(); });
 #else
@@ -121,17 +136,19 @@ void NotificationManager::synchronize()
     }
     if (m_enabled) {
         QString error;
-        if (!registerWindowsNotifications(&error)) { setStatus(error); return; }
+        if (!registerWindowsNotifications(&error)) { setConnected(false); setStatus(error); return; }
     }
     QDir().mkpath(folder);
     const QString helper = QCoreApplication::applicationDirPath() + QStringLiteral("/MashghBan.Reminders.exe");
     if (!QFile::exists(helper)) {
+        setConnected(false);
         setStatus(text("The Windows reminder helper is missing from the app folder.", "ابزار یادآوری ویندوز توی پوشهٔ برنامه نیست.")); return;
     }
     QJsonObject queued = plan;
     if (!m_enabled) queued["reminders"] = QJsonArray();
     QSaveFile snapshot(folder + QStringLiteral("/reminders.json"));
     if (!snapshot.open(QIODevice::WriteOnly) || snapshot.write(QJsonDocument(queued).toJson()) < 0 || !snapshot.commit()) {
+        setConnected(false);
         setStatus(text("Cannot save pending reminders.", "ذخیرهٔ یادآوری‌ها انجام نشد.")); return;
     }
     if (!m_windowsProcess) {
@@ -140,17 +157,21 @@ void NotificationManager::synchronize()
             args->flags |= 0x08000000; // CREATE_NO_WINDOW
         });
         m_windowsProcess->setProcessChannelMode(QProcess::MergedChannels);
-        connect(m_windowsProcess, &QProcess::finished, this, [this](int code) {
+        connect(m_windowsProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exitStatus) {
             const auto output = QString::fromUtf8(m_windowsProcess->readAll()).trimmed();
-            if (code == 0) setStatus(m_enabled ? text("Reminders are scheduled in Windows.", "یادآوری‌ها در ویندوز تنظیم شدن.") : text("Notifications are off.", "اعلان‌ها خاموشن."));
+            const bool succeeded = exitStatus == QProcess::NormalExit && code == 0;
+            setConnected(succeeded && m_enabled && m_windowsProcessEnabled);
+            if (succeeded) setStatus(m_enabled ? text("Reminders are scheduled in Windows.", "یادآوری‌ها در ویندوز تنظیم شدن.") : text("Notifications are off.", "اعلان‌ها خاموشن."));
             else setStatus(text("Windows could not schedule reminders: ", "ویندوز نتونست یادآوری‌ها رو تنظیم کنه: ") + output.left(500));
             if (m_windowsPending) { m_windowsPending = false; synchronize(); }
         });
         connect(m_windowsProcess, &QProcess::errorOccurred, this, [this] {
+            setConnected(false);
             setStatus(text("Cannot start the Windows reminder helper.", "ابزار یادآوری ویندوز اجرا نشد."));
         });
     }
     setStatus(text("Scheduling reminders…", "در حال تنظیم یادآوری‌ها…"));
+    m_windowsProcessEnabled = m_enabled;
     m_windowsProcess->start(helper, {snapshot.fileName()});
 #endif
     refreshStatus();
@@ -166,14 +187,17 @@ void NotificationManager::refreshStatus()
     free(status);
     emit changed();
 #elif defined(Q_OS_ANDROID)
-    if (!m_enabled) { setStatus(text("Notifications are off.", "اعلان‌ها خاموشن.")); return; }
+    if (!m_enabled) { setConnected(false); setStatus(text("Notifications are off.", "اعلان‌ها خاموشن.")); return; }
     auto context = QNativeInterface::QAndroidApplication::context();
     const int state = QJniObject::callStaticMethod<jint>("org/qtproject/example/NotificationScheduler", "permissionState",
         "(Landroid/content/Context;)I", context.object<jobject>());
+    // Keep the setup action available until precise reminder timing is allowed.
+    setConnected(state == 2);
     setStatus(state == 0 ? text("Allow notifications in Android Settings.", "اعلان‌ها رو توی تنظیمات اندروید فعال کن.") : state == 1
         ? text("Reminders are enabled; allow precise alarms for accurate timing.", "یادآوری‌ها روشنن؛ برای زمان دقیق، مجوز زنگ‌های دقیق رو فعال کن.")
         : text("Reminders are scheduled, including while the app is closed.", "یادآوری‌ها تنظیم شدن، حتی وقتی برنامه بسته‌ست."));
 #elif !defined(Q_OS_WIN)
+    setConnected(false);
     setStatus(text("Notifications are not available on this platform yet.", "اعلان‌ها هنوز روی این پلتفرم پشتیبانی نمی‌شن."));
 #else
     if (!m_enabled && m_status.isEmpty()) setStatus(text("Notifications are off.", "اعلان‌ها خاموشن."));
